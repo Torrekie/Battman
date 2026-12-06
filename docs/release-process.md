@@ -116,12 +116,13 @@ production signing inputs. The optional `run_macos_evidence` input additionally
 runs simulator rendering, user-manual generation, and a Simulator build. Havoc's
 private configuration inputs are not part of either public CI lane.
 
-`.github/workflows/release.yml` supports three entry paths:
+`.github/workflows/release.yml` supports the following entry paths:
 
 | Trigger | Validation and output |
 | --- | --- |
 | Manual dispatch with `validate_only: true` (default) | `tag` accepts a branch, commit, or tag ref. Requires a clean checkout, runs focused tests and synthetic signed-package regressions, and builds the GitHub Release app. It creates no production candidate, signature, tag, or GitHub draft. |
 | Push of a `v*` tag | Requires an exact clean `v<VERSION>` tag and the production public inputs, then builds and inspects an unsigned candidate for offline checksum signing. It does not create a GitHub draft. |
+| Manual dispatch with `validate_only: false` and `candidate_only: true` | Rebuilds and inspects an existing exact tag for offline signing, without starting the GitHub draft job. |
 | Manual dispatch with `validate_only: false` | Requires that same exact tag and production inputs. After candidate inspection and offline signature return, a protected job may create a GitHub draft. |
 
 The production build job requires reviewed public trust metadata tracked in
@@ -149,8 +150,8 @@ workflow publishes a GitHub draft, and no workflow uploads to Havoc.
 
 ## 4. Local strict assembly
 
-Start with a clean exact tag and independently finalized GitHub Release app
-copies built with `Battman (rel-nonfree)`. Use fresh output directories and bounded
+Start with a clean exact tag and a finalized GitHub Release `Battman.app`
+built with `Battman (rel-nonfree)`. Use fresh output directories and bounded
 parallelism. Build Havoc Debian inputs separately with `Battman-havoc`; do not
 substitute them into the GitHub matrix or replacement TIPA:
 
@@ -161,8 +162,8 @@ test -z "$(git status --porcelain=v1 --untracked-files=all)"
 
 python3 Scripts/Release/assemble-release.py \
   --repo . \
-  --deb-app /reviewed/input/Battman-deb.app \
-  --tipa-app /reviewed/input/Battman-tipa.app \
+  --deb-app /reviewed/input/Battman.app \
+  --tipa-app /reviewed/input/Battman.app \
   --version "$(cat VERSION)" \
   --checksum-public-key /reviewed/input/checksum-public.pem \
   --checksum-key-id APPROVED_64_HEX_FINGERPRINT \

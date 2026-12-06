@@ -14,6 +14,10 @@ on:
         required: true
         default: true
         type: boolean
+      candidate_only:
+        description: With validation-only disabled, assemble the exact tag without creating a draft
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -82,11 +86,9 @@ jobs:
             SYMROOT="$RUNNER_TEMP/BattmanProducts" \
             OBJROOT="$RUNNER_TEMP/BattmanIntermediates" \
             COMPILER_INDEX_STORE_ENABLE=NO -jobs 1 build
-          cp -R "$RUNNER_TEMP/BattmanProducts/Release-iphoneos/Battman.app" "$RUNNER_TEMP/Battman-deb.app"
-          cp -R "$RUNNER_TEMP/BattmanProducts/Release-iphoneos/Battman.app" "$RUNNER_TEMP/Battman-tipa.app"
           python3 Scripts/Build/verify-build-identity.py \
             --repo . \
-            --executable "$RUNNER_TEMP/Battman-deb.app/Battman" \
+            --executable "$RUNNER_TEMP/BattmanProducts/Release-iphoneos/Battman.app/Battman" \
             --version '${{ steps.identity.outputs.version }}' \
             --configuration Release \
             --product-identifier com.torrekie.Battman --channel github
@@ -112,7 +114,7 @@ jobs:
           set -euo pipefail
           test -n "$CHECKSUM_KEY_ID"
           epoch=$(cat "$RUNNER_TEMP/source-date-epoch")
-          # The 1.1.0 release contains host binaries and developer source only.
+          # This release contains host binaries and developer source only.
           python3 - <<'PYMATRIX'
           import json
           matrix = json.load(open('Packaging/Release/release-matrix.json', encoding='utf-8'))
@@ -120,10 +122,11 @@ jobs:
           assert matrix['sdkExample'] is None
           PYMATRIX
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          app="$RUNNER_TEMP/BattmanProducts/Release-iphoneos/Battman.app"
           python3 Scripts/Release/assemble-release.py \
             --repo . \
-            --deb-app "$RUNNER_TEMP/Battman-deb.app" \
-            --tipa-app "$RUNNER_TEMP/Battman-tipa.app" \
+            --deb-app "$app" \
+            --tipa-app "$app" \
             --version '${{ steps.identity.outputs.version }}' \
             --checksum-public-key "$RUNNER_TEMP/checksum-public.pem" \
             --checksum-key-id "$CHECKSUM_KEY_ID" \
@@ -151,7 +154,7 @@ jobs:
 
   publish-github-draft:
     needs: build-and-inspect
-    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.validate_only }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.validate_only && !inputs.candidate_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: battman-production-release
