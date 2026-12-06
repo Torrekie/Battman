@@ -3,6 +3,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSURL * _Nullable BAAnalyticsResolveHistoryURL(BOOL (^cancelled)(void));
+// Charging Limit and export require the current database, not an archive.
+FOUNDATION_EXPORT NSURL * _Nullable BAAnalyticsResolveCurrentPowerlogURL(void);
 // Identifies the logical Powerlog directory across rotations without storing its path.
 FOUNDATION_EXPORT NSString * _Nullable BAAnalyticsHistorySourceIdentity(NSURL * _Nullable databaseURL);
 FOUNDATION_EXPORT BAAnalyticsReport *BAAnalyticsReadHistoryReport(NSURL * _Nullable databaseURL,

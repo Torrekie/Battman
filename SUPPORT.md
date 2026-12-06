@@ -18,6 +18,26 @@ the package source, plug-in ID and version, requested extension points, and
 whether the failure happened during import, approval, next-launch activation,
 or recovery.
 
+## iOS 17 backup failures after upgrading
+
+[Issue #57](https://github.com/Torrekie/Battman/issues/57) describes a failure
+where iCloud or computer backups crash with an `MBDomain` path-prefix error.
+The reported device had a `Data/System` container whose metadata identified it
+as Class 12 (`MCMMetadataContentClass`) with the identifier
+`systemgroup.com.apple.powerlog` (`MCMMetadataIdentifier`). The genuine Powerlog
+system group is Class 13 under `Shared/SystemGroup`.
+
+Battman 1.1.0.1 checks the system-group metadata when locating Powerlog and
+ignores paths persisted by older builds. Updating, uninstalling, and **Wipe All
+Battman Data** leave system containers in place. If backups still fail with the
+error above, share only the redacted error and the metadata class and identifier
+in #57. Remove device and container UUIDs from screenshots and logs.
+
+The reporter recovered both backup methods after removing the confirmed empty
+Class 12 container and refreshing TrollStore's caches. Recovery of an existing
+container requires device-specific assistance. Keep the Class 13 system group
+and any container whose identity or contents you cannot verify.
+
 ## Plug-in diagnostics and privacy
 
 **More → Plug-ins → Export Diagnostics** produces a plain-text status report.

@@ -21,6 +21,7 @@ from release_common import ReleaseError  # noqa: E402
 
 
 MATRIX = ROOT / "Packaging/Release/compatibility-matrix.json"
+VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
 
 
 def expect_failure(action, label: str) -> None:
@@ -32,8 +33,8 @@ def expect_failure(action, label: str) -> None:
 
 
 def main() -> int:
-    value = validate_repository_compatibility_matrix(ROOT, "1.1.0")
-    assert load_compatibility_matrix(MATRIX, "1.1.0") == value
+    value = validate_repository_compatibility_matrix(ROOT, VERSION)
+    assert load_compatibility_matrix(MATRIX, VERSION) == value
     assert value["host"] == {
         "architecture": "arm64",
         "declaredHardwareBaseline": "Apple A11 or newer",
@@ -56,15 +57,15 @@ def main() -> int:
     }, "strict host fixture must represent the selected embedded cards"
 
     wrong_version = copy.deepcopy(value)
-    wrong_version["releaseVersion"] = "1.1.0.1"
+    wrong_version["releaseVersion"] = f"{int(VERSION.split('.')[0]) + 1}.0.0"
     expect_failure(
-        lambda: validate_compatibility_matrix_value(wrong_version, "1.1.0"),
+        lambda: validate_compatibility_matrix_value(wrong_version, VERSION),
         "version drift",
     )
     direct_trollstore = copy.deepcopy(value)
     direct_trollstore["validationPolicy"]["trollStoreDataDirectoryNativeLoadingClaimed"] = True
     expect_failure(
-        lambda: validate_compatibility_matrix_value(direct_trollstore, "1.1.0"),
+        lambda: validate_compatibility_matrix_value(direct_trollstore, VERSION),
         "unsupported TrollStore direct loading",
     )
     overclaim = copy.deepcopy(value)
@@ -72,13 +73,13 @@ def main() -> int:
         if item["identifier"] == "a11-ios12-through-ios17":
             item["status"] = "verified"
     expect_failure(
-        lambda: validate_compatibility_matrix_value(overclaim, "1.1.0"),
+        lambda: validate_compatibility_matrix_value(overclaim, VERSION),
         "community report promoted to verified evidence",
     )
     missing_unsupported = copy.deepcopy(value)
     missing_unsupported["unsupportedClaims"].pop()
     expect_failure(
-        lambda: validate_compatibility_matrix_value(missing_unsupported, "1.1.0"),
+        lambda: validate_compatibility_matrix_value(missing_unsupported, VERSION),
         "missing unsupported-claim boundary",
     )
     print("Conservative device, channel, TrollStore, and Analytics compatibility claims passed.")

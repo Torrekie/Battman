@@ -1175,7 +1175,7 @@ def exercise_selected_plugin_release() -> int:
 
 def main() -> int:
     # Keep the signed plug-in integration scenarios in a disposable, explicitly
-    # selected release policy. The production 1.1.0 matrix remains source-only.
+    # selected release policy and a fixed synthetic host version.
     global ROOT
     original_root = ROOT
     with tempfile.TemporaryDirectory(prefix="battman-selected-plugin-policy-") as raw:
@@ -1188,6 +1188,8 @@ def main() -> int:
         (fixture / "Packaging/Release/release-matrix.json").write_text(json.dumps(selected, indent=2) + "\n")
         compatibility_path = fixture / "Packaging/Release/compatibility-matrix.json"
         compatibility = json.loads(compatibility_path.read_text())
+        (fixture / "VERSION").write_text("1.1.0\n", encoding="utf-8")
+        compatibility["releaseVersion"] = "1.1.0"
         for card in compatibility["analyticsCards"]:
             if card["identifier"] == PLUGIN_ID:
                 card["delivery"] = "official-plugin"

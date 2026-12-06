@@ -25,7 +25,7 @@ from release_common import ReleaseError, sha256_file
 from release_inspection import inspect_sdk, inspect_tipa
 
 EPOCH = 1700000000
-VERSION = "1.1.0"
+VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
 COMMIT = "a" * 40
 
 

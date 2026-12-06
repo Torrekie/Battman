@@ -69,32 +69,54 @@ static NSString *BAConfigurationEpochForTimestamp(double timestamp, NSArray<NSDi
 	return lo ? epochs[lo - 1][@"token"] : nil;
 }
 
-NSURL *BAAnalyticsResolveHistoryURL(BOOL (^cancelled)(void)) {
+static BOOL BAPowerlogIsReadable(NSString *path, BOOL allowArchives) {
+	struct stat info;
+	const char *database = path.fileSystemRepresentation;
+	if (stat(database, &info) == 0 && S_ISREG(info.st_mode) && access(database, R_OK) == 0)
+		return YES;
+	if (!allowArchives) return NO;
+	NSString *archivesPath = [[path stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"Archives"];
+	const char *archives = archivesPath.fileSystemRepresentation;
+	return stat(archives, &info) == 0 && S_ISDIR(info.st_mode) && access(archives, R_OK | X_OK) == 0;
+}
+
+static NSURL *BAResolvePowerlogURL(BOOL allowArchives, BOOL (^cancelled)(void)) {
+	if (cancelled()) return nil;
+	NSString *const databaseSuffix = @"Library/BatteryLife/CurrentPowerlog.PLSQL";
+	NSString *const legacyPath = @"/var/db/powerlog/Library/BatteryLife/CurrentPowerlog.PLSQL";
 #if TARGET_OS_SIMULATOR || TARGET_OS_OSX
 	// A Simulator reading the host's log must use the Mac profile, not the simulated phone.
-	NSString *macPath = @"/var/db/powerlog/Library/BatteryLife/CurrentPowerlog.PLSQL";
-	if (access(macPath.fileSystemRepresentation, R_OK) == 0 ||
-		access([[macPath stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"Archives"].fileSystemRepresentation, R_OK) == 0)
-		return [NSURL fileURLWithPath:macPath];
+	if (allowArchives && BAPowerlogIsReadable(legacyPath, YES))
+		return [NSURL fileURLWithPath:legacyPath];
 #endif
-	NSFileManager *fm = NSFileManager.defaultManager;
-	for (NSString *root in @[@"/var/containers/Shared/SystemGroup", @"/private/var/containers/Shared/SystemGroup"]) {
-		for (NSString *name in [fm contentsOfDirectoryAtPath:root error:NULL]) @autoreleasepool {
-			if (cancelled()) return nil;
-			NSString *container = [root stringByAppendingPathComponent:name];
-			NSDictionary *metadata = [NSDictionary dictionaryWithContentsOfFile:[container stringByAppendingPathComponent:@".com.apple.mobile_container_manager.metadata.plist"]];
-			if (![metadata[@"MCMMetadataIdentifier"] isEqual:@"systemgroup.com.apple.powerlog"]) continue;
-			NSString *path = [container stringByAppendingPathComponent:@"Library/BatteryLife/CurrentPowerlog.PLSQL"];
-			if (access(path.fileSystemRepresentation, R_OK) == 0 ||
-				access([[path stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"Archives"].fileSystemRepresentation, R_OK) == 0)
-				return [NSURL fileURLWithPath:path];
-		}
+	// Inspect existing system groups directly. A container-manager lookup can
+	// have side effects, and a System data container (class 12) is not a group.
+	NSString *const root = @"/private/var/containers/Shared/SystemGroup";
+	for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:root error:NULL]) @autoreleasepool {
+		if (cancelled()) return nil;
+		NSString *container = [root stringByAppendingPathComponent:name];
+		struct stat info;
+		if (lstat(container.fileSystemRepresentation, &info) != 0 || !S_ISDIR(info.st_mode)) continue;
+		NSString *metadataPath = [container stringByAppendingPathComponent:@".com.apple.mobile_container_manager.metadata.plist"];
+		NSDictionary *metadata = [NSDictionary dictionaryWithContentsOfFile:metadataPath];
+		if (![metadata[@"MCMMetadataIdentifier"] isEqual:@"systemgroup.com.apple.powerlog"] ||
+			![metadata[@"MCMMetadataContentClass"] isEqual:@13]) continue;
+		NSString *path = [container stringByAppendingPathComponent:databaseSuffix];
+		if (BAPowerlogIsReadable(path, allowArchives))
+			return [NSURL fileURLWithPath:path];
 	}
-	for (NSString *path in @[@"/var/db/powerlog/Library/BatteryLife/CurrentPowerlog.PLSQL", @"/private/var/db/powerlog/Library/BatteryLife/CurrentPowerlog.PLSQL"])
-		if (access(path.fileSystemRepresentation, R_OK) == 0 ||
-			access([[path stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"Archives"].fileSystemRepresentation, R_OK) == 0)
+	for (NSString *path in @[legacyPath, [@"/private" stringByAppendingString:legacyPath]])
+		if (BAPowerlogIsReadable(path, allowArchives))
 			return [NSURL fileURLWithPath:path];
 	return nil;
+}
+
+NSURL *BAAnalyticsResolveHistoryURL(BOOL (^cancelled)(void)) {
+	return BAResolvePowerlogURL(YES, cancelled);
+}
+
+NSURL *BAAnalyticsResolveCurrentPowerlogURL(void) {
+	return BAResolvePowerlogURL(NO, ^BOOL { return NO; });
 }
 
 NSString *BAAnalyticsHistorySourceIdentity(NSURL *databaseURL) {

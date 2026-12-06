@@ -4,7 +4,17 @@ This file records user-visible Battman changes. A version entry marked
 `Unreleased` is a reviewed release candidate description, not an approval to
 tag, sign, upload, publish, or install artifacts.
 
-## [1.1.0] - Unreleased
+## [1.1.0.1] - Unreleased
+
+### Fixed
+
+- Use a shared, read-only Powerlog lookup for Analytics, the charging graph,
+  and Export Powerlog. Require Class 13 system-group metadata and resolve the
+  database afresh instead of accepting a persisted container path ([#57](https://github.com/Torrekie/Battman/issues/57)).
+- Document how to identify the legacy backup failure and where to get help
+  recovering affected devices.
+
+## [1.1.0] - 2026-10-15
 
 ### Added
 
@@ -15,9 +25,7 @@ tag, sign, upload, publish, or install artifacts.
 - Added offline `.battman` import, bounded verification, quarantine, explicit
   third-party approval, restart-only activation, management, diagnostics,
   safe mode, and crash-loop recovery.
-- Added the official Charge Gauge card as a separately shipped `.battman`
-  plug-in with rooted and rootless add-on packages and replacement-TIPA
-  inclusion.
+- Added Charge Gauge as a developer source example alongside the public SDK.
 
 ### Changed
 

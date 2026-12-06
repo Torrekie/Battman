@@ -2,6 +2,7 @@
 #import "SliderTableViewCell.h"
 #import "PickerAccessoryView.h"
 #import "BattmanPrefs.h"
+#import "Features/Analytics/Data/BAAnalyticsHistoryReader.h"
 #if __has_include("PLGraphViewTableCell.h")
 #import "PLGraphViewTableCell.h"
 #endif
@@ -592,75 +593,6 @@ static int _cl_sql_pt_cb(void *arr_ref, int cnt, char **texts, char **names) {
 - (UIView *)graphView;
 @end
 
-static NSString *CLPowerlogDatabasePathInContainer(NSString *containerPath) {
-	if (!containerPath.length)
-		return nil;
-	return [containerPath stringByAppendingPathComponent:@"Library/BatteryLife/CurrentPowerlog.PLSQL"];
-}
-
-static BOOL CLPathIsReadableFile(NSString *path) {
-	if (!path.length)
-		return NO;
-	struct stat st;
-	if (stat(path.fileSystemRepresentation, &st) != 0)
-		return NO;
-	return S_ISREG(st.st_mode) && access(path.fileSystemRepresentation, R_OK) == 0;
-}
-
-static NSString *CLPowerlogContainerPathForMetadata(NSString *containerPath) {
-	NSString *metadataPath = [containerPath stringByAppendingPathComponent:@".com.apple.mobile_container_manager.metadata.plist"];
-	NSDictionary *metadata = [NSDictionary dictionaryWithContentsOfFile:metadataPath];
-	if (![metadata isKindOfClass:[NSDictionary class]])
-		return nil;
-	if (![metadata[@"MCMMetadataIdentifier"] isEqualToString:@"systemgroup.com.apple.powerlog"])
-		return nil;
-	NSString *dbPath = CLPowerlogDatabasePathInContainer(containerPath);
-	return CLPathIsReadableFile(dbPath) ? containerPath : nil;
-}
-
-static NSString *CLResolvePowerlogDatabasePath(void) {
-	NSString *cachedContainerPath = [BattmanPrefs.sharedPrefs stringForKey:@kBattmanPrefs_POWERLOG_SYSTEMGROUP_PATH];
-	NSString *cachedDBPath = CLPowerlogDatabasePathInContainer(cachedContainerPath);
-	if (CLPathIsReadableFile(cachedDBPath))
-		return cachedDBPath;
-	if (cachedContainerPath.length) {
-		[BattmanPrefs.sharedPrefs removeObjectForKey:@kBattmanPrefs_POWERLOG_SYSTEMGROUP_PATH];
-		[BattmanPrefs.sharedPrefs synchronize];
-	}
-
-	NSFileManager *fileManager = [NSFileManager defaultManager];
-	NSArray<NSString *> *searchRoots = @[
-		@"/var/containers/Shared/SystemGroup",
-		@"/private/var/containers/Shared/SystemGroup",
-	];
-	for (NSString *searchRoot in searchRoots) {
-		NSArray<NSString *> *containerNames = [fileManager contentsOfDirectoryAtPath:searchRoot error:nil];
-		for (NSString *containerName in containerNames) {
-			NSString *containerPath = [searchRoot stringByAppendingPathComponent:containerName];
-			NSString *powerlogContainerPath = CLPowerlogContainerPathForMetadata(containerPath);
-			if (!powerlogContainerPath)
-				continue;
-
-			if (![powerlogContainerPath isEqualToString:cachedContainerPath]) {
-				[BattmanPrefs.sharedPrefs setString:powerlogContainerPath forKey:@kBattmanPrefs_POWERLOG_SYSTEMGROUP_PATH];
-				[BattmanPrefs.sharedPrefs synchronize];
-			}
-			return CLPowerlogDatabasePathInContainer(powerlogContainerPath);
-		}
-	}
-
-	NSArray<NSString *> *legacyPaths = @[
-		@"/var/db/powerlog/Library/BatteryLife/CurrentPowerlog.PLSQL",
-		@"/private/var/db/powerlog/Library/BatteryLife/CurrentPowerlog.PLSQL",
-	];
-	for (NSString *legacyPath in legacyPaths) {
-		if (CLPathIsReadableFile(legacyPath))
-			return legacyPath;
-	}
-
-	return nil;
-}
-
 static int CLPowerlogReadExpired(void *context) {
 	return CLMonotonicTime() >= *(const double *)context;
 }
@@ -898,7 +830,7 @@ static int CLPowerlogReadExpired(void *context) {
 		// TODO: Implement our own GraphView
 		PSGraphViewTableCell = [PLBundle classNamed:@"PSGraphViewTableCell"];
 		if (PSGraphViewTableCell) {
-			NSString *resolvedPath = CLResolvePowerlogDatabasePath();
+			NSString *resolvedPath = BAAnalyticsResolveCurrentPowerlogURL().path;
 			if (resolvedPath)
 				powerlog_db_path = strdup(resolvedPath.fileSystemRepresentation);
 		}
@@ -1001,7 +933,7 @@ static int CLPowerlogReadExpired(void *context) {
 	NSUInteger generation = self.presentationGeneration;
 	NSString *path = powerlog_db_path ? [NSString stringWithUTF8String:powerlog_db_path] : nil;
 	dispatch_async(self.historyQueue, ^{
-		NSString *resolvedPath = path ?: CLResolvePowerlogDatabasePath();
+		NSString *resolvedPath = path ?: BAAnalyticsResolveCurrentPowerlogURL().path;
 		sqlite3 *database = NULL;
 		NSMutableArray *points = [NSMutableArray array];
 		NSString *error = nil;

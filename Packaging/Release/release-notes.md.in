@@ -1,25 +1,9 @@
 ## Battman @VERSION@
 
-In this version, I have finally put something in the 'Analytics' page, added native plug-in support, and fixed a bunch of bugs.
+This is a hotfix for the Powerlog lookup used by Analytics, the charging graph, and Export Powerlog ([#57](https://github.com/Torrekie/Battman/issues/57)).
 
-**PLEASE LET ME KNOW** when you want any new features or find any bugs. You can create a [GitHub issue](https://github.com/Torrekie/Battman/issues/new) to describe them, especially when something behaves differently on your device.
-
-- Implemented the 'Analytics' page with cards that you can add, remove, resize and rearrange ([#53](https://github.com/Torrekie/Battman/pull/53)).
-- Added ten Analytics cards: live readings, capacity observations, cell voltages, charging sessions, battery discharge, connection and charging states, power readings, time by battery level, charging comparison, and discharge rhythm. Graphs include capacity history and comparisons of complete 20% to 80% charging sessions; available readings depend on your device and its recorded history.
-- Added native plug-in support, including `.battman` import, plug-in management, diagnostics and recovery mode. Third-party plug-ins require your approval, and changes take effect after restarting Battman ([#53](https://github.com/Torrekie/Battman/pull/53)).
-- Added the public Plugin SDK and plug-in example sources for developers ([#53](https://github.com/Torrekie/Battman/pull/53)). Charge Gauge is provided as a **source example**, not as a shipped production plug-in.
-- Added a 'Temperature Unit' option: System, Celsius, or Fahrenheit ([#43](https://github.com/Torrekie/Battman/issues/43)).
-- Added `zh_TW` localization and documentation ([#35](https://github.com/Torrekie/Battman/pull/35)).
-- Added 'Export Powerlog' to the charging graph. Long-press the graph to export the available system battery log.
-- Improved charging-limit settings, daemon connections and charging controls; unavailable or invalid battery readings now have clearer explanations ([#54](https://github.com/Torrekie/Battman/pull/54)).
-- Fixed potential deadlocks in battery-status callbacks and improved battery refreshes while scrolling ([#39](https://github.com/Torrekie/Battman/pull/39), [#40](https://github.com/Torrekie/Battman/pull/40)).
-- Improved crash logging for the app, daemon and worker processes ([#38](https://github.com/Torrekie/Battman/pull/38)).
-- Fixed DOD0 units and misleading battery-authenticity warnings, and corrected invalid time-to-empty estimates ([#45](https://github.com/Torrekie/Battman/issues/45), [#46](https://github.com/Torrekie/Battman/pull/46)).
-- Fixed crashes when reading accessory and UPS battery information, including disconnects during a refresh ([#47](https://github.com/Torrekie/Battman/pull/47)).
-- Removed unused system-group entitlements to address the remaining iOS 17 backup issue after the earlier fix attempt ([#32](https://github.com/Torrekie/Battman/issues/32), [#41](https://github.com/Torrekie/Battman/pull/41)).
-- Improved Analytics history browsing, graph readability and scrolling responsiveness.
-- Bundled the gettext runtime so localization can work without a system gettext installation.
-- Improved **Wipe all Battman data** to wait for Analytics cache writes and report deletion failures, and replaced legacy icon-font dependencies with vector fallbacks.
+- All three features now look for existing Powerlog files without calling the system container manager. On devices that store Powerlog in a system group, Battman checks for the `systemgroup.com.apple.powerlog` identifier and Class 13 metadata. Charging Limit no longer uses container paths saved by earlier releases.
+- If iCloud or computer backups already fail with the `MBDomain` path-prefix error, updating Battman leaves existing system containers in place. The [backup recovery notes](https://github.com/Torrekie/Battman/blob/v@VERSION@/SUPPORT.md#ios-17-backup-failures-after-upgrading) describe how to identify the reported problem and get help. Recovery has not been verified on an affected device for this release.
 
 ### Dependencies (deb)
 
@@ -59,7 +43,7 @@ The table below retains the installation-method overview from previous releases.
 
 Native plug-ins run inside Battman with its permissions. A valid signature identifies the publisher and package, but does not make the code safe. On TrollStore installations, activating an additional native plug-in requires a replacement TIPA containing it; importing a `.battman` package alone is not enough.
 
-**Full Changelog**: [v1.0.3.3...v@VERSION@](https://github.com/Torrekie/Battman/compare/v1.0.3.3...v@VERSION@)
+**Full Changelog**: [v1.1.0...v@VERSION@](https://github.com/Torrekie/Battman/compare/v1.1.0...v@VERSION@)
 
 <!-- Source commit: @COMMIT@ -->
 
