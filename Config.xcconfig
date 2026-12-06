@@ -1,4 +1,4 @@
-BATTMAN_VERSION = 1.1.0.1
+BATTMAN_VERSION = 1.1.0.2
 
 BATTMAN_BUILD_IDENTITY_LDFLAGS = -Wl,-sectcreate,__TEXT,__btidentity,$(DERIVED_FILE_DIR)/BattmanBuildIdentity.json
 

@@ -22,21 +22,66 @@ or recovery.
 
 [Issue #57](https://github.com/Torrekie/Battman/issues/57) describes a failure
 where iCloud or computer backups crash with an `MBDomain` path-prefix error.
-The reported device had a `Data/System` container whose metadata identified it
-as Class 12 (`MCMMetadataContentClass`) with the identifier
-`systemgroup.com.apple.powerlog` (`MCMMetadataIdentifier`). The genuine Powerlog
-system group is Class 13 under `Shared/SystemGroup`.
+The reported iOS 17.0 device had an empty Class 12 container under `Data/System`
+with the identifier `systemgroup.com.apple.powerlog`. The genuine Powerlog
+system group is Class 13 under `Shared/SystemGroup`. During backup, `MBDomain`
+rejected the Class 12 path because it was outside the expected `/private/var/mobile`
+root.
 
-Battman 1.1.0.1 checks the system-group metadata when locating Powerlog and
-ignores paths persisted by older builds. Updating, uninstalling, and **Wipe All
-Battman Data** leave system containers in place. If backups still fail with the
-error above, share only the redacted error and the metadata class and identifier
-in #57. Remove device and container UUIDs from screenshots and logs.
+TrollStore 2.1.1's app registration code routes `com.apple.security.system-groups`
+entries to `MCMSystemDataContainer` with creation enabled. Battman 1.0.3.3
+declared the Powerlog identifier in that entitlement, which gives a plausible
+creation path at registration time. The report does not establish which call
+created the container on that device.
+[TrollStore registration code](https://github.com/opa334/TrollStore/blob/2.1.1/RootHelper/uicache.m#L19-L47) ·
+[Battman 1.0.3.3 entitlements](https://github.com/Torrekie/Battman/blob/v1.0.3.3/Battman.entitlements#L106-L111)
 
-The reporter recovered both backup methods after removing the confirmed empty
-Class 12 container and refreshing TrollStore's caches. Recovery of an existing
-container requires device-specific assistance. Keep the Class 13 system group
-and any container whose identity or contents you cannot verify.
+Battman 1.1.0.2 checks the system-group metadata when locating Powerlog and
+ignores paths persisted by older builds. On the reported iOS 17.0 TrollStore
+setup, it also attempts to remove the verified empty container
+when you confirm **Wipe All Battman Data** in Preferences. This erases your
+Battman data and settings. Try a fresh backup afterward. Use the manual steps
+below if you want to keep your Battman data or if backups still fail.
+
+### Manual recovery without Battman
+
+The reporter uninstalled Battman 1.0.3.3, removed the confirmed empty container,
+then used **Rebuild Icon Cache** and **Respring** in TrollStore. Both backups
+succeeded on that device. The sequence has not been independently reproduced.
+
+1. Connect the iPhone to a Mac, select it in Console, then start a backup.
+   Look for an `MBDomain` crash from `backupd` (iCloud) or `BackupAgent2`
+   (computer backup) saying `/private/var/mobile` is not a prefix of a path
+   under `/var/containers/Data/System/`. Note the exact folder from the error.
+   [Apple Console guide](https://support.apple.com/guide/console/cnsl1012/mac)
+2. Keep affected older builds uninstalled during recovery. With a file manager
+   that already has permission to read and write that system directory (such
+   as Filza for TrollStore), open the exact folder from the log under
+   `/private/var/containers/Data/System/`. In its hidden
+   `.com.apple.mobile_container_manager.metadata.plist`, verify that
+   `MCMMetadataContentClass` is the integer `12` and `MCMMetadataIdentifier` is
+   exactly `systemgroup.com.apple.powerlog`.
+   [Filza developer downloads](https://www.tigisoftware.com/default/?p=439)
+3. Inspect hidden entries as well. Proceed only if the folder contains the
+   metadata plist and the empty skeleton reported in #57 (`Documents`,
+   `Library/Caches`, `Library/Preferences`, and `tmp`). Copy that one folder
+   to a safe local location outside `Data/System`, confirm the copy, then
+   remove the original folder identified in the crash. Leave `Shared/SystemGroup`,
+   other container identifiers, and any folder with unexpected contents in place.
+4. Check that TrollStore's Persistence Helper is available before rebuilding
+   the icon cache. In TrollStore **Settings → Utilities**, run **Rebuild Icon
+   Cache**, then reopen TrollStore and run **Respring**. If TrollStore apps
+   stop opening, use the existing Persistence Helper's **Refresh App
+   Registrations** action.
+   [TrollStore settings source](https://github.com/opa334/TrollStore/blob/2.1.1/TrollStore/TSSettingsListController.m#L119-L173) ·
+   [TrollStore persistence documentation](https://github.com/opa334/TrollStore/tree/2.1.1#persistence-helper)
+5. Run fresh iCloud and computer backups. Check the completion time for both.
+   [Apple backup guide](https://support.apple.com/guide/iphone/back-up-iphone-iph3ecf67d29/ios)
+
+If the crash signature differs, the folder is inaccessible, or either metadata
+field or the contents do not match, stop before changing system files. If the
+same error persists after the steps above, share the redacted error, class, and
+identifier in #57. Remove device and container UUIDs from screenshots and logs.
 
 ## Plug-in diagnostics and privacy
 

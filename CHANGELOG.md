@@ -4,7 +4,19 @@ This file records user-visible Battman changes. A version entry marked
 `Unreleased` is a reviewed release candidate description, not an approval to
 tag, sign, upload, publish, or install artifacts.
 
-## [1.1.0.1] - Unreleased
+## [1.1.0.2] - Unreleased
+
+### Fixed
+
+- **Wipe All Battman Data** preserves iOS-managed app container metadata.
+  On the reported iOS 17.0 TrollStore setup, confirming a wipe also attempts
+  to remove the verified empty Class 12 Powerlog container ([#57](https://github.com/Torrekie/Battman/issues/57)).
+- Added a manual backup recovery procedure for users who prefer to keep their
+  Battman data or have already uninstalled the app.
+- Read the current Powerlog once when refreshing Analytics history that is
+  already displayed. Keep usable decoded archives when a refresh is cancelled.
+
+## [1.1.0.1]
 
 ### Fixed
 

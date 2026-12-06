@@ -13,10 +13,14 @@
 #import "Features/Analytics/Data/BAAnalyticsMetricService.h"
 #include "common.h"
 #import <UIKit/UIKit.h>
+#include <errno.h>
+#include <sys/stat.h>
 
 @interface MCMContainer : NSObject
 + (instancetype)containerWithIdentifier:(NSString *)identifier createIfNecessary:(BOOL)createIfNecessary existed:(BOOL *)existed error:(NSError **)error;
 - (NSURL *)url;
+- (long long)containerClass;
+- (id)destroyContainerWithCompletion:(void (^)(id result))completion;
 @end
 
 @interface BattmanPrefs ()
@@ -26,6 +30,110 @@
 @end
 
 @implementation BattmanPrefs
+
+static NSString *const BTMCMMetadataFilename = @".com.apple.mobile_container_manager.metadata.plist";
+
+#if !TARGET_OS_SIMULATOR
+static NSString *const BTLegacyPowerlogContainerIdentifier = @"systemgroup.com.apple.powerlog";
+
+static BOOL BTMatchesLegacyPowerlogDirectory(NSString *path, NSArray<NSString *> *expectedContents) {
+	struct stat info;
+	if (lstat(path.fileSystemRepresentation, &info) != 0 || !S_ISDIR(info.st_mode)) return NO;
+	NSArray *contents = [NSFileManager.defaultManager contentsOfDirectoryAtPath:path error:NULL];
+	return contents && [[NSSet setWithArray:contents] isEqualToSet:[NSSet setWithArray:expectedContents]];
+}
+
+static BOOL BTIsEmptyLegacyPowerlogContainer(NSString *path) {
+	if (!BTMatchesLegacyPowerlogDirectory(path, @[BTMCMMetadataFilename, @"Documents", @"Library", @"tmp"]) ||
+		!BTMatchesLegacyPowerlogDirectory([path stringByAppendingPathComponent:@"Library"], @[@"Caches", @"Preferences"]))
+		return NO;
+	for (NSString *directory in @[@"Documents", @"Library/Caches", @"Library/Preferences", @"tmp"]) {
+		if (!BTMatchesLegacyPowerlogDirectory([path stringByAppendingPathComponent:directory], @[]))
+			return NO;
+	}
+	NSString *metadataPath = [path stringByAppendingPathComponent:BTMCMMetadataFilename];
+	struct stat info;
+	if (lstat(metadataPath.fileSystemRepresentation, &info) != 0 || !S_ISREG(info.st_mode) ||
+		info.st_nlink != 1 || info.st_size < 1 || info.st_size > 65536) return NO;
+	NSDictionary *metadata = [NSDictionary dictionaryWithContentsOfFile:metadataPath];
+	return [metadata[@"MCMMetadataIdentifier"] isEqual:BTLegacyPowerlogContainerIdentifier] &&
+		[metadata[@"MCMMetadataContentClass"] isEqual:@12];
+}
+static void BTRemoveLegacyPowerlogContainer(NSTimeInterval deadline) {
+	NSBundle *bundle = [NSBundle systemBundleWithName:@"MobileContainerManager"];
+	Class systemDataClass = [bundle load] ? [bundle classNamed:@"MCMSystemDataContainer"] : Nil;
+	if (![systemDataClass respondsToSelector:@selector(containerWithIdentifier:createIfNecessary:existed:error:)]) {
+		NSLog(@"Powerlog backup repair: system container lookup unavailable.");
+		return;
+	}
+	NSError *error = nil;
+	MCMContainer *orphan = [systemDataClass containerWithIdentifier:BTLegacyPowerlogContainerIdentifier
+		createIfNecessary:NO existed:NULL error:&error];
+	if (!orphan || error) {
+		if (error) NSLog(@"Powerlog backup repair: system container lookup returned %@ (%ld).", error.domain, (long)error.code);
+		return;
+	}
+	NSString *path = orphan.url.isFileURL ? orphan.url.path : nil;
+	// Accept the normal /var alias without following links in the container.
+	if ([path hasPrefix:@"/var/"]) path = [@"/private" stringByAppendingString:path];
+	if (![path.stringByDeletingLastPathComponent isEqualToString:@"/private/var/containers/Data/System"] ||
+		![[NSUUID alloc] initWithUUIDString:path.lastPathComponent] ||
+		![orphan respondsToSelector:@selector(containerClass)] || orphan.containerClass != 12 ||
+		!BTIsEmptyLegacyPowerlogContainer(path)) {
+		NSLog(@"Powerlog backup repair: container did not match the empty Class 12 orphan.");
+		return;
+	}
+	if (![orphan respondsToSelector:@selector(destroyContainerWithCompletion:)]) {
+		NSLog(@"Powerlog backup repair: system container removal unavailable.");
+		return;
+	}
+
+	// Let the container manager handle its own record. A slow lookup must
+	// not start a new removal after the wipe has stopped waiting for it.
+	if (NSProcessInfo.processInfo.systemUptime >= deadline) return;
+	dispatch_semaphore_t removed = dispatch_semaphore_create(0);
+	id result = [orphan destroyContainerWithCompletion:^(id unusedResult) {
+		(void)unusedResult;
+		dispatch_semaphore_signal(removed);
+	}];
+	NSTimeInterval remainingTime = deadline - NSProcessInfo.processInfo.systemUptime;
+	if ([result isKindOfClass:NSError.class] || remainingTime <= 0 ||
+		dispatch_semaphore_wait(removed, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(remainingTime * NSEC_PER_SEC))) != 0) {
+		NSLog(@"Powerlog backup repair: removal request failed or timed out. See Battman issue #57.");
+		return;
+	}
+	struct stat info;
+	BOOL directoryAbsent = lstat(path.fileSystemRepresentation, &info) != 0 && errno == ENOENT;
+	NSError *lookupError = nil;
+	MCMContainer *remaining = [systemDataClass containerWithIdentifier:BTLegacyPowerlogContainerIdentifier
+		createIfNecessary:NO existed:NULL error:&lookupError];
+	if (directoryAbsent && !remaining && !lookupError)
+		NSLog(@"Powerlog backup repair: legacy container removed. Run a new backup to verify recovery.");
+	else
+		NSLog(@"Powerlog backup repair: removal could not be confirmed. See Battman issue #57.");
+}
+
+// Called from the wipe worker before its completion can let the app exit.
+static void BTRepairLegacyPowerlogContainer(void) {
+	// Issue #57 reports the orphan on iOS 17.0 with a TrollStore installation.
+	NSOperatingSystemVersion os = NSProcessInfo.processInfo.operatingSystemVersion;
+	if (os.majorVersion != 17 || os.minorVersion != 0 || os.patchVersion != 0) return;
+	NSBundle *app = NSBundle.mainBundle;
+	NSString *appPath = app.bundleURL.URLByResolvingSymlinksInPath.path;
+	if (!([appPath hasPrefix:@"/private/var/containers/Bundle/Application/"] ||
+		  [appPath hasPrefix:@"/var/containers/Bundle/Application/"]) ||
+		![app.bundleIdentifier isEqualToString:@"com.torrekie.Battman"]) return;
+
+	// Bound the wait for synchronous container-manager calls as well as the callback.
+	dispatch_group_t repair = dispatch_group_create();
+	NSTimeInterval deadline = NSProcessInfo.processInfo.systemUptime + 5;
+	dispatch_group_async(repair, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+		BTRemoveLegacyPowerlogContainer(deadline);
+	});
+	if (dispatch_group_wait(repair, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) != 0)
+		NSLog(@"Powerlog backup repair: service timed out. See Battman issue #57.");
+}
+#endif
 
 static NSDictionary<NSNumber *, NSDictionary<NSNumber *, NSString *> *> *PreferencesViewControllerKeys = nil;
 static NSDictionary<NSNumber *, NSDictionary<NSNumber *, NSString *> *> *ThermAniTestViewControllerKeys = nil;
@@ -542,6 +650,9 @@ BOOL BattmanPrefsSynchronize(void) {
 	void (^deleteData)(void) = ^{
 		dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
 			NSError *error = [self wipeDirectoryData:dryRun];
+#if !TARGET_OS_SIMULATOR
+			if (!dryRun) BTRepairLegacyPowerlogContainer();
+#endif
 			if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(error); });
 		});
 	};
@@ -580,14 +691,17 @@ BOOL BattmanPrefsSynchronize(void) {
 #ifdef DEBUG
 			DBGLOG(@"BattmanPrefs: [DRY RUN] Would delete %lu items from %@ (%@):", (unsigned long)contents.count, label, dirURL.path);
 			for (NSURL *fileURL in contents) {
-				DBGLOG(@"BattmanPrefs: [DRY RUN]   - %@", fileURL.path);
+				if (![fileURL.lastPathComponent isEqualToString:BTMCMMetadataFilename])
+					DBGLOG(@"BattmanPrefs: [DRY RUN]   - %@", fileURL.path);
 			}
 #endif
 			return;
 		}
 		
-		DBGLOG(@"BattmanPrefs: Deleting %lu items from %@", (unsigned long)contents.count, label);
+		DBGLOG(@"BattmanPrefs: Clearing contents of %@", label);
 		for (NSURL *fileURL in contents) {
+			// The system owns the app container's registration metadata.
+			if ([fileURL.lastPathComponent isEqualToString:BTMCMMetadataFilename]) continue;
 			NSError *deleteError = nil;
 			if ([fileManager removeItemAtURL:fileURL error:&deleteError]) {
 				DBGLOG(@"BattmanPrefs: Deleted %@", fileURL.path);

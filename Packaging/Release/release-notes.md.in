@@ -1,9 +1,18 @@
 ## Battman @VERSION@
 
-This is a hotfix for the Powerlog lookup used by Analytics, the charging graph, and Export Powerlog ([#57](https://github.com/Torrekie/Battman/issues/57)).
+This hotfix improves Analytics history refreshes and adds a recovery option for an iOS 17.0 backup failure. It includes the changes originally prepared for 1.1.0.1.
 
-- All three features now look for existing Powerlog files without calling the system container manager. On devices that store Powerlog in a system group, Battman checks for the `systemgroup.com.apple.powerlog` identifier and Class 13 metadata. Charging Limit no longer uses container paths saved by earlier releases.
-- If iCloud or computer backups already fail with the `MBDomain` path-prefix error, updating Battman leaves existing system containers in place. The [backup recovery notes](https://github.com/Torrekie/Battman/blob/v@VERSION@/SUPPORT.md#ios-17-backup-failures-after-upgrading) describe how to identify the reported problem and get help. Recovery has not been verified on an affected device for this release.
+- Analytics, the charging graph, and Export Powerlog now share a read-only search for the Powerlog database in the Class 13 system group. The search ignores paths saved by older versions. [#57](https://github.com/Torrekie/Battman/issues/57)
+- Analytics avoids reading the current Powerlog twice when refreshing history already on screen. Cancelled refreshes keep usable archive files in the cache.
+- **Wipe All Battman Data** preserves iOS-managed app container metadata. On the reported iOS 17.0 TrollStore setup, confirming the wipe also attempts to remove the verified empty Class 12 Powerlog container. This erases your Battman settings and data. Start a fresh backup afterward to check the result. The in-app repair has had source review. Backup recovery on an affected device remains unverified by the project. [#57](https://github.com/Torrekie/Battman/issues/57)
+
+### Recover backups without wiping Battman data
+
+Use these steps only if your `MBDomain` backup error names a UUID folder under `/private/var/containers/Data/System/` (sometimes shown as `/var/containers/Data/System/`). The issue reporter used this procedure after uninstalling Battman and reported that both backups worked again. [#57](https://github.com/Torrekie/Battman/issues/57)
+
+1. Update any affected older Battman build to @VERSION@ or uninstall it before rebuilding the icon cache. In Filza for TrollStore, open the UUID folder named in the error. Its hidden `.com.apple.mobile_container_manager.metadata.plist` must show `MCMMetadataContentClass = 12` and `MCMMetadataIdentifier = systemgroup.com.apple.powerlog`.
+2. Proceed only if the folder contains just that plist and empty `Documents`, `Library/Caches`, `Library/Preferences`, and `tmp` folders. Stop if you see extra files or links. Copy the UUID folder somewhere outside `Data/System`, check the copy, then remove the original. Leave the Class 13 container under `Shared/SystemGroup` intact.
+3. Check that TrollStore's Persistence Helper is available. In TrollStore **Settings → Utilities**, run **Rebuild Icon Cache**, then reopen TrollStore and run **Respring**. Start a fresh backup. [Full recovery instructions](https://github.com/Torrekie/Battman/blob/v@VERSION@/SUPPORT.md#manual-recovery-without-battman)
 
 ### Dependencies (deb)
 
@@ -43,7 +52,7 @@ The table below retains the installation-method overview from previous releases.
 
 Native plug-ins run inside Battman with its permissions. A valid signature identifies the publisher and package, but does not make the code safe. On TrollStore installations, activating an additional native plug-in requires a replacement TIPA containing it; importing a `.battman` package alone is not enough.
 
-**Full Changelog**: [v1.1.0...v@VERSION@](https://github.com/Torrekie/Battman/compare/v1.1.0...v@VERSION@)
+**Full Changelog** [v1.1.0...v@VERSION@](https://github.com/Torrekie/Battman/compare/v1.1.0...v@VERSION@)
 
 <!-- Source commit: @COMMIT@ -->
 
